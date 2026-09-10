@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# AI-Hub Secret-Scan – letzte Linie gegen Secret-Commits (T-32).
+#
+# Aktiv, weil in diesem Repo lokal `core.hooksPath = .githooks` gesetzt ist.
+# BEWUSST nur lokal: ein globaler hooksPath wuerde die husky-Hooks der anderen
+# Projekte aushebeln (siehe T-5).
+#
+# Einrichten nach einem frischen Klon – sonst liegt der Hook zwar hier, ist
+# aber nicht aktiv:
+#   git config core.hooksPath .githooks
+#
+# Umgehen (nur bei echtem Fehlalarm, bewusst und nachvollziehbar):
+#   git commit --no-verify
+#
+# Anders als der Claude-Code-PreToolUse-Vorabscan laeuft dieser Hook zur
+# Commit-Zeit, also NACH dem Staging. Genau das schliesst das Loch aus T-21:
+# ein Kommando, das Staging und Abschluss buendelt, wird vom Vorabscan mit
+# leerem Index gemessen – hier nicht.
+
+set -e
+
+# Der Hub liegt als Schwesterverzeichnis. Der Scanner wird von dort geholt und
+# NICHT kopiert: eine Kopie pro Repo driftet auseinander, und gehaertet wird
+# der Scanner zentral. Ausserdem schreibt er seine Funde in die Zeitleiste des
+# Hubs – aus einer Kopie heraus faende er sie nicht.
+HUB_SCAN="$(git rev-parse --show-toplevel)/../ai-hub/.claude/hooks/git/scan-staged.js"
+
+# Fail-closed. Ein fehlendes Werkzeug darf nicht aussehen wie ein bestandener
+# Scan – und zwar genau an der letzten Linie vor dem Commit.
+if [ ! -f "$HUB_SCAN" ]; then
+  echo "pre-commit: Secret-Scan nicht gefunden unter" >&2
+  echo "  $HUB_SCAN" >&2
+  echo "  Das AI-Hub wurde verschoben oder fehlt. Pfad in .githooks/pre-commit anpassen." >&2
+  exit 1
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: node nicht gefunden – Secret-Scan nicht ausfuehrbar." >&2
+  exit 1
+fi
+
+exec node "$HUB_SCAN"
